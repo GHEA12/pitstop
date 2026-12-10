@@ -96,6 +96,8 @@
     } catch (_) { /* hero stat is best effort */ }
 
     await renderGauges();
+    updateRefillVisibility();
+    loadActivity();
     $("bayPanel").scrollIntoView({ behavior: "smooth" });
   }
 
@@ -151,7 +153,11 @@
     signer = await walletProvider.getSigner();
     account = await signer.getAddress();
     $("connectBtn").textContent = short(account);
+    $("regWalletPill").textContent = "Owner wallet: " + short(account);
+    $("regWalletPill").className = "pill pill-open";
+    if (!$("regSponsor").value) $("regSponsor").value = account;
     await renderGauges();
+    updateRefillVisibility();
   }
 
   function feedTx({ label, hash, mode, refused }) {
@@ -195,6 +201,7 @@
         : "";
     }
     await renderGauges();
+    loadActivity();
   }
 
   $("connectBtn").addEventListener("click", connect);
@@ -218,11 +225,223 @@
       $("activateBtn").disabled = true;
       $("activateBtn").textContent = "Pump already open";
       renderLane();
+      loadActivity();
     } catch (e) {
       setStateMachine(selected.project.activated ? 3 : 0);
       alert("Activation failed: " + ((e && (e.shortMessage || e.message)) || "unknown error"));
     }
   });
+
+  /* ---------- Register your project ---------- */
+
+  $("registerForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const st = $("regStatus");
+    const check = $("regVaultCheck");
+    if (!signer || !account) {
+      st.textContent = "Connect your wallet first. The registering wallet becomes the project owner.";
+      return;
+    }
+    const name = $("regName").value.trim();
+    const dapp = $("regDapp").value.trim();
+    const sponsor = $("regSponsor").value.trim() || account;
+    const vaultAddr = $("regVault").value.trim();
+    const quota = Number($("regQuota").value);
+    if (!name) { st.textContent = "Give the project a name."; return; }
+    for (const [label, v] of [["dApp", dapp], ["Sponsor", sponsor], ["Quota vault", vaultAddr]]) {
+      if (!ethers.isAddress(v)) { st.textContent = `${label} address is not a valid address.`; return; }
+    }
+    if (!Number.isInteger(quota) || quota < 1) { st.textContent = "Quota per user must be a whole number of 1 or more."; return; }
+
+    // Read the vault back before sending: the registry does not check that
+    // the address really is a PitStopQuotaVault, so the console does.
+    const probe = new ethers.Contract(vaultAddr, CFG.abis.vault, readProvider);
+    let vaultQuota, gate;
+    try {
+      vaultQuota = Number(await probe.quotaPerUser());
+      gate = await probe.gate();
+    } catch (_) {
+      st.textContent = "That vault address does not answer like a PitStopQuotaVault (quotaPerUser and gate are unreadable). Deploy one first, then register.";
+      return;
+    }
+    if (gate.toLowerCase() !== dapp.toLowerCase()) {
+      check.textContent = `Vault check: this vault's gate is ${gate}, not your dApp. Only the gate can draw quota, so set the vault's gate to your dApp (vault.setGate) before registering, or the project's actions will all revert.`;
+      st.textContent = "Not sent: the vault gate does not point at your dApp yet.";
+      return;
+    }
+    if (vaultQuota !== quota) {
+      check.textContent = `Vault check: this vault enforces a cap of ${vaultQuota} per user, but the form says ${quota}. The vault's number is the one enforced on-chain, so the registry record must match it.`;
+      st.textContent = "Not sent: quota in the form does not match the vault's own cap.";
+      return;
+    }
+    check.textContent = `Vault check passed: cap of ${vaultQuota} per user, gate is your dApp. The console's demo vault belongs to the demo project in the lane and is never reused for new projects.`;
+
+    const regW = new ethers.Contract(CFG.contracts.registry, CFG.abis.registry, signer);
+    $("regSubmit").disabled = true;
+    st.textContent = "Sending registration…";
+    try {
+      const tx = await regW.registerProject(name, dapp, sponsor, vaultAddr, quota);
+      st.innerHTML = `Registration sent · <a href="${txLink(tx.hash)}" target="_blank" rel="noopener">${short(tx.hash)}</a>`;
+      const receipt = await tx.wait();
+      let newId = null;
+      for (const log of receipt.logs) {
+        try {
+          const parsed = registryRead.interface.parseLog(log);
+          if (parsed && parsed.name === "ProjectRegistered") newId = Number(parsed.args.projectId);
+        } catch (_) { /* not a registry log */ }
+      }
+      await loadProjects();
+      if (newId !== null) {
+        st.innerHTML = `Registered as project #${newId} and opened below · <a href="${txLink(tx.hash)}" target="_blank" rel="noopener">${short(tx.hash)}</a>`;
+        openBay(newId);
+      } else {
+        st.textContent = "Registered. The lane above has been refreshed.";
+      }
+    } catch (err) {
+      st.textContent = "Registration failed: " + ((err && (err.shortMessage || err.message)) || "unknown error");
+    } finally {
+      $("regSubmit").disabled = false;
+    }
+  });
+
+  /* ---------- Refill a tank (owner only) ---------- */
+
+  async function updateRefillVisibility() {
+    const card = $("refillCard");
+    if (!selected || !account) { card.hidden = true; return; }
+    const isOwner = account.toLowerCase() === selected.project.owner.toLowerCase();
+    card.hidden = !isOwner;
+    if (!isOwner) return;
+    try {
+      const vOwner = await selected.vault.owner();
+      if (vOwner.toLowerCase() !== account.toLowerCase()) {
+        $("refillNote").textContent = `Shown because your wallet owns this project in the registry. Heads up: the vault itself is owned by ${short(vOwner)}, and the vault checks its own owner, so a refill sent from your wallet will revert. The vault owner has to send it.`;
+      }
+    } catch (_) { /* note stays generic if the read fails */ }
+  }
+
+  $("refillForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const st = $("refillStatus");
+    if (!signer || !selected) { st.textContent = "Connect the project owner's wallet first."; return; }
+    const user = $("refillUser").value.trim();
+    if (!ethers.isAddress(user)) { st.textContent = "That is not a valid user address."; return; }
+    const vaultW = new ethers.Contract(selected.project.quotaVault, CFG.abis.vault, signer);
+    $("refillBtn").disabled = true;
+    st.textContent = "Sending refill…";
+    try {
+      const tx = await vaultW.resetUser(user);
+      await tx.wait();
+      st.innerHTML = `Tank refilled for ${short(user)}: usage reset to zero · <a href="${txLink(tx.hash)}" target="_blank" rel="noopener">${short(tx.hash)}</a>`;
+      await renderGauges();
+      loadActivity();
+    } catch (err) {
+      st.textContent = "Refill failed: " + ((err && (err.shortMessage || err.message)) || "unknown error");
+    } finally {
+      $("refillBtn").disabled = false;
+    }
+  });
+
+  /* ---------- Activity log (on-chain events, no backend) ---------- */
+
+  async function queryAll(contract, filter) {
+    // The Atlantic RPC rejects eth_getLogs ranges over 1,000 blocks, so the
+    // scan from the deployment block runs in 900-block windows.
+    const latest = await readProvider.getBlockNumber();
+    const from = CFG.activityFromBlock;
+    const CHUNK = 900;
+    const out = [];
+    for (let start = from; start <= latest; start += CHUNK) {
+      const end = Math.min(start + CHUNK - 1, latest);
+      out.push(...(await contract.queryFilter(filter, start, end)));
+    }
+    return out;
+  }
+
+  async function loadActivity() {
+    if (!selected) return;
+    const list = $("activityList");
+    const p = selected.project;
+    list.innerHTML = `<li><span>Reading events from Atlantic…</span></li>`;
+    try {
+      const vaultC = new ethers.Contract(p.quotaVault, CFG.abis.vault, readProvider);
+      const appC = new ethers.Contract(p.dapp, CFG.abis.demoApp, readProvider);
+      const [registered, activated, regQuota, regSponsor, signed, consumed, resets, vaultQuotaEv, gateEv] =
+        await Promise.all([
+          queryAll(registryRead, registryRead.filters.ProjectRegistered(p.id, null)),
+          queryAll(registryRead, registryRead.filters.ProjectActivated(p.id, null)),
+          queryAll(registryRead, registryRead.filters.QuotaUpdated(p.id)),
+          queryAll(registryRead, registryRead.filters.SponsorUpdated(p.id)),
+          queryAll(appC, appC.filters.GuestbookSigned()),
+          queryAll(vaultC, vaultC.filters.QuotaConsumed()),
+          queryAll(vaultC, vaultC.filters.QuotaReset()),
+          queryAll(vaultC, vaultC.filters.QuotaUpdated()),
+          queryAll(vaultC, vaultC.filters.GateUpdated())
+        ]);
+
+      // Merge a guestbook action with the quota it consumed in the same tx.
+      const consumedByTx = new Map(consumed.map((ev) => [ev.transactionHash, ev]));
+      const rows = [];
+      const push = (ev, tag, tagClass, text) => rows.push({
+        block: ev.blockNumber, index: ev.index ?? ev.logIndex ?? 0,
+        tx: ev.transactionHash, tag, tagClass, text
+      });
+      for (const ev of registered) push(ev, "Registered", "tag-standard",
+        `Project registered by ${short(ev.args.owner)} · quota ${Number(ev.args.quotaPerUser)} per user`);
+      for (const ev of activated) push(ev, "Pump open", "tag-sponsored",
+        `Activation recorded by ${short(ev.args.owner)}`);
+      for (const ev of regQuota) push(ev, "Quota set", "tag-standard",
+        `Registry quota set to ${Number(ev.args.quotaPerUser)} per user`);
+      for (const ev of regSponsor) push(ev, "Sponsor set", "tag-standard",
+        `Sponsor updated to ${short(ev.args.sponsor)}`);
+      const signedTx = new Set();
+      for (const ev of signed) {
+        signedTx.add(ev.transactionHash);
+        const c = consumedByTx.get(ev.transactionHash);
+        const quotaNote = c ? ` · quota ${Number(c.args.used)} of ${Number(c.args.quota)} used` : "";
+        push(ev, "Action", "tag-standard",
+          `Guestbook signed by ${short(ev.args.user)}: "${ev.args.message}"${quotaNote}`);
+      }
+      for (const ev of consumed) {
+        if (signedTx.has(ev.transactionHash)) continue;
+        push(ev, "Quota used", "tag-pending",
+          `${short(ev.args.user)} used quota ${Number(ev.args.used)} of ${Number(ev.args.quota)}`);
+      }
+      for (const ev of resets) push(ev, "Refill", "tag-pending",
+        `Tank refilled for ${short(ev.args.user)}: usage reset to zero`);
+      for (const ev of vaultQuotaEv) push(ev, "Vault quota set", "tag-standard",
+        `Vault cap set to ${Number(ev.args.quotaPerUser)} per user`);
+      for (const ev of gateEv) push(ev, "Gate set", "tag-standard",
+        `Vault gate set to ${short(ev.args.gate)}`);
+
+      rows.sort((a, b) => b.block - a.block || b.index - a.index);
+
+      const blocks = [...new Set(rows.map((r) => r.block))];
+      const times = new Map();
+      await Promise.all(blocks.map(async (b) => {
+        try {
+          const blk = await readProvider.getBlock(b);
+          if (blk) times.set(b, new Date(Number(blk.timestamp) * 1000));
+        } catch (_) { /* time is best effort */ }
+      }));
+
+      const shown = rows.slice(0, 40);
+      list.innerHTML = shown.length ? shown.map((r) => {
+        const t = times.get(r.block);
+        const when = t ? t.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : `block ${r.block}`;
+        return `<li><span>${r.text}</span>
+          <span class="tx-meta"><span class="tag ${r.tagClass}">${r.tag}</span><span>${when}</span>
+          <a href="${txLink(r.tx)}" target="_blank" rel="noopener">${short(r.tx)}</a></span></li>`;
+      }).join("") : `<li><span>No events found for this project yet.</span></li>`;
+      if (rows.length > shown.length) {
+        list.innerHTML += `<li><span>Showing the latest ${shown.length} of ${rows.length} events.</span></li>`;
+      }
+    } catch (err) {
+      list.innerHTML = `<li><span>Could not read events: ${(err && err.message) || err}</span></li>`;
+    }
+  }
+
+  $("activityRefresh").addEventListener("click", loadActivity);
 
   loadProjects().then(() => openBay(CFG.contracts.demoProjectId)).catch((e) => {
     $("laneEmpty").hidden = false;
