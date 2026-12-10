@@ -61,6 +61,48 @@
     <p id="laneEmpty" class="empty" hidden>No projects match. The lane is quiet.</p>
   </section>
 
+  <section class="panel" id="registerPanel">
+    <div class="panel-head">
+      <h2>Pull in: register your project</h2>
+      <span class="pill pill-closed" id="regWalletPill">Wallet not connected</span>
+    </div>
+    <p class="track-sub">Running a dApp of your own? Register it here and the console tracks it like any
+    other car in the lane. Registration is one on-chain transaction from your wallet, recorded in the
+    PitStopRegistry for anyone to verify.</p>
+    <form id="registerForm" class="pit-form">
+      <div class="form-grid">
+        <div class="field">
+          <label for="regName">Project name</label>
+          <input id="regName" type="text" maxlength="60" placeholder="e.g. Harbor Wallet" required>
+        </div>
+        <div class="field">
+          <label for="regQuota">Quota per user (actions)</label>
+          <input id="regQuota" type="number" min="1" step="1" placeholder="e.g. 10" required>
+        </div>
+        <div class="field field-wide">
+          <label for="regDapp">dApp contract address</label>
+          <input id="regDapp" type="text" spellcheck="false" placeholder="0x… the contract your users call" required>
+        </div>
+        <div class="field field-wide">
+          <label for="regSponsor">Sponsor address</label>
+          <input id="regSponsor" type="text" spellcheck="false" placeholder="0x… who covers gas; defaults to your wallet">
+        </div>
+        <div class="field field-wide">
+          <label for="regVault">Quota vault address (your PitStopQuotaVault)</label>
+          <input id="regVault" type="text" spellcheck="false" placeholder="0x… a PitStopQuotaVault you deployed for this project" required>
+        </div>
+      </div>
+      <p class="fineprint" id="regVaultCheck">The registry stores one quota vault per project, and the vault is what
+      enforces the cap on-chain. PitStop has no vault factory yet, so deploy a PitStopQuotaVault first
+      (source in this repo), set its gate to your dApp contract, then paste its address here. The console
+      reads the address back before sending, and says so if it does not answer like a vault.</p>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit" id="regSubmit">Register project</button>
+        <span class="form-status" id="regStatus"></span>
+      </div>
+    </form>
+  </section>
+
   <section class="panel" id="bayPanel" hidden>
     <div class="panel-head">
       <h2 id="bayTitle">Pit bay</h2>
@@ -111,6 +153,35 @@
       <p class="fineprint" id="runNote">Connect a wallet to run actions. With a quota of 3, the fourth
       action is refused by the vault and reverts on-chain.</p>
       <ul id="txFeed" class="tx-feed"></ul>
+    </div>
+
+    <div class="bay-card track-card" id="refillCard" hidden>
+      <h3>Pit crew: refill a tank</h3>
+      <p class="track-sub">Owner only. Refilling calls <code>resetUser</code> on this project's quota vault:
+      the user's used counter goes back to zero, so their tank is full again. The vault offers no partial
+      top-up, a refill is always a full tank, and the reset is recorded on-chain as a
+      <code>QuotaReset</code> event.</p>
+      <form id="refillForm" class="run-form">
+        <input id="refillUser" type="text" spellcheck="false" placeholder="User address to refill, 0x…" required>
+        <button class="btn btn-primary" type="submit" id="refillBtn">Refill tank</button>
+      </form>
+      <p class="fineprint" id="refillNote">Shown because the connected wallet owns this project.
+      The vault itself also checks its owner; if the vault's owner is a different address, the call reverts and the console shows the error.</p>
+      <p class="form-status" id="refillStatus"></p>
+    </div>
+
+    <div class="bay-card track-card">
+      <div class="panel-head">
+        <h3>Activity log</h3>
+        <button class="btn btn-ghost" type="button" id="activityRefresh">Refresh</button>
+      </div>
+      <p class="track-sub">Read straight from on-chain events: registrations and activations from the
+      registry, guestbook actions from the dApp, quota use and refills from the vault. No backend, nothing
+      stored by the console.</p>
+      <ul id="activityList" class="tx-feed"></ul>
+      <p class="fineprint" id="activityNote">One honest gap: a quota refusal is a revert, and reverts emit no
+      events, so refusals cannot appear in an event log. The recorded refusal for this project sits in the
+      boundary evidence panel above, with its transaction link.</p>
     </div>
   </section>
 </main>
