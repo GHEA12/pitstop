@@ -366,17 +366,32 @@
     try {
       const vaultC = new ethers.Contract(p.quotaVault, CFG.abis.vault, readProvider);
       const appC = new ethers.Contract(p.dapp, CFG.abis.demoApp, readProvider);
+      // Each event source is queried in isolation. One unavailable filter
+      // (for example a stale cached config.js whose ABI predates an event)
+      // or one failed query must never blank the whole log: the remaining
+      // sources still render, and the gap is noted at the end of the list.
+      const failedSources = [];
+      const safe = async (name, contract, makeFilter) => {
+        try {
+          const filter = makeFilter();
+          if (!filter) throw new Error(name + " filter unavailable");
+          return await queryAll(contract, filter);
+        } catch (_) {
+          failedSources.push(name);
+          return [];
+        }
+      };
       const [registered, activated, regQuota, regSponsor, signed, consumed, resets, vaultQuotaEv, gateEv] =
         await Promise.all([
-          queryAll(registryRead, registryRead.filters.ProjectRegistered(p.id, null)),
-          queryAll(registryRead, registryRead.filters.ProjectActivated(p.id, null)),
-          queryAll(registryRead, registryRead.filters.QuotaUpdated(p.id)),
-          queryAll(registryRead, registryRead.filters.SponsorUpdated(p.id)),
-          queryAll(appC, appC.filters.GuestbookSigned()),
-          queryAll(vaultC, vaultC.filters.QuotaConsumed()),
-          queryAll(vaultC, vaultC.filters.QuotaReset()),
-          queryAll(vaultC, vaultC.filters.QuotaUpdated()),
-          queryAll(vaultC, vaultC.filters.GateUpdated())
+          safe("ProjectRegistered", registryRead, () => registryRead.filters.ProjectRegistered?.(p.id, null)),
+          safe("ProjectActivated", registryRead, () => registryRead.filters.ProjectActivated?.(p.id, null)),
+          safe("QuotaUpdated (registry)", registryRead, () => registryRead.filters.QuotaUpdated?.(p.id)),
+          safe("SponsorUpdated", registryRead, () => registryRead.filters.SponsorUpdated?.(p.id)),
+          safe("GuestbookSigned", appC, () => appC.filters.GuestbookSigned?.()),
+          safe("QuotaConsumed", vaultC, () => vaultC.filters.QuotaConsumed?.()),
+          safe("QuotaReset", vaultC, () => vaultC.filters.QuotaReset?.()),
+          safe("QuotaUpdated (vault)", vaultC, () => vaultC.filters.QuotaUpdated?.()),
+          safe("GateUpdated", vaultC, () => vaultC.filters.GateUpdated?.())
         ]);
 
       // Merge a guestbook action with the quota it consumed in the same tx.
@@ -435,6 +450,9 @@
       }).join("") : `<li><span>No events found for this project yet.</span></li>`;
       if (rows.length > shown.length) {
         list.innerHTML += `<li><span>Showing the latest ${shown.length} of ${rows.length} events.</span></li>`;
+      }
+      if (failedSources.length) {
+        list.innerHTML += `<li><span>Some event sources could not be read (${failedSources.join(", ")}); everything else is shown above.</span></li>`;
       }
     } catch (err) {
       list.innerHTML = `<li><span>Could not read events: ${(err && err.message) || err}</span></li>`;
