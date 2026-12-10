@@ -9,6 +9,9 @@ window.PITSTOP_CONFIG = {
     registry: "0xb2b16c95513972593eF43Fa7456780AeC18Fcb89",
     demoProjectId: 0
   },
+  // Registry deployment block on Atlantic (see DEPLOYMENTS.md). Activity
+  // log queries start here; nothing PitStop exists before it.
+  activityFromBlock: 34301617,
   // Boundary evidence recorded on Atlantic on 2026-12-10 (see DEPLOYMENTS.md).
   evidence: [
     { label: "Activation recorded", tx: "0x90a6210cf5440543053406ddb13048f1c0578f0f0b68223f6108d0c0e28de5f4" },
@@ -20,20 +23,31 @@ window.PITSTOP_CONFIG = {
     registry: [
       "function projectCount() view returns (uint256)",
       "function getProject(uint256) view returns (tuple(address owner,string name,address dapp,address sponsor,address quotaVault,uint256 quotaPerUser,bool activated,uint256 registeredAt))",
+      "function registerProject(string,address,address,address,uint256) returns (uint256)",
       "function markActivated(uint256)",
       "event ProjectRegistered(uint256 indexed projectId, address indexed owner, string name, address dapp, address sponsor, address quotaVault, uint256 quotaPerUser)",
-      "event ProjectActivated(uint256 indexed projectId, address indexed owner)"
+      "event ProjectActivated(uint256 indexed projectId, address indexed owner)",
+      "event QuotaUpdated(uint256 indexed projectId, uint256 quotaPerUser)",
+      "event SponsorUpdated(uint256 indexed projectId, address sponsor)"
     ],
     vault: [
+      "function owner() view returns (address)",
+      "function gate() view returns (address)",
       "function quotaPerUser() view returns (uint256)",
       "function usedBy(address) view returns (uint256)",
-      "function remaining(address) view returns (uint256)"
+      "function remaining(address) view returns (uint256)",
+      "function resetUser(address)",
+      "event QuotaConsumed(address indexed user, uint256 used, uint256 quota)",
+      "event QuotaReset(address indexed user)",
+      "event QuotaUpdated(uint256 quotaPerUser)",
+      "event GateUpdated(address gate)"
     ],
     demoApp: [
       "function signGuestbook(string)",
       "function entryCount() view returns (uint256)",
       "function lapsBy(address) view returns (uint256)",
-      "event GuestbookSigned(address indexed user, uint256 indexed entryId, string message)"
+      "event GuestbookSigned(address indexed user, uint256 indexed entryId, string message)",
+      "event LapRecorded(address indexed user, uint256 lap)"
     ]
   }
 };
