@@ -461,6 +461,30 @@
 
   $("activityRefresh").addEventListener("click", loadActivity);
 
+  // Hero proof band: the recorded boundary run, rendered from the same
+  // config evidence the pit bay uses, plus the live chain head so a judge
+  // can see the network is alive right now. Both are best effort.
+  function renderProofChain() {
+    const el = $("proofChain");
+    if (!el) return;
+    el.innerHTML = CFG.evidence.map((e, i) => `
+      <li><span class="proof-num">${String(i + 1).padStart(2, "0")}</span>
+      <span class="proof-label">${e.label}</span>
+      <a href="${txLink(e.tx)}" target="_blank" rel="noopener">${short(e.tx)}</a></li>`).join("");
+  }
+
+  async function loadLiveBlock() {
+    const el = $("liveBlock");
+    if (!el) return;
+    try {
+      const n = await readProvider.getBlockNumber();
+      el.textContent = "#" + Number(n).toLocaleString("en-US");
+    } catch (_) { el.textContent = "unavailable"; }
+  }
+
+  renderProofChain();
+  loadLiveBlock();
+
   loadProjects().then(() => openBay(CFG.contracts.demoProjectId)).catch((e) => {
     $("laneEmpty").hidden = false;
     $("laneEmpty").textContent = "Could not reach Atlantic RPC: " + (e.message || e);
