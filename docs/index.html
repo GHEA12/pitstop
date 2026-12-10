@@ -6,7 +6,7 @@
 <title>PitStop: Sponsorship Console for Pharos Atlantic</title>
 <meta name="description" content="PitStop is a sponsorship console for Pharos Atlantic Testnet. Your dApp pulls in once. Your users never pay gas again.">
 <link rel="icon" href="assets/pharos-logo.png">
-<link rel="stylesheet" href="css/pitstop.css">
+<link rel="stylesheet" href="css/pitstop.css?v=20261210-4">
 </head>
 <body>
 
@@ -31,15 +31,49 @@
   <p class="hero-sub">One activation opens the pump. After that, every user action runs sponsored,
   and a per-user fuel gauge stops anyone from draining the tank. When the gauge hits empty,
   the pump refuses, on-chain, where anyone can check.</p>
+  <ul class="status-strip" aria-label="PitStop status">
+    <li><span class="status-dot ok"></span><span class="status-label">Console</span> Live on Atlantic testnet</li>
+    <li><span class="status-dot ok"></span><span class="status-label">Quota</span> Enforced on-chain by each project's vault</li>
+    <li><span class="status-dot wait"></span><span class="status-label">Native sponsored path</span> Pending the official Pharos Quickstart</li>
+  </ul>
   <div class="hero-stats" id="heroStats">
-    <div class="stat"><span class="stat-num" id="statProjects">–</span><span class="stat-label">projects in the lane</span></div>
-    <div class="stat"><span class="stat-num" id="statActions">–</span><span class="stat-label">demo actions logged</span></div>
-    <div class="stat"><span class="stat-num" id="statRefusals">1</span><span class="stat-label">quota refusal already proven on-chain</span></div>
+    <div class="stat"><span class="stat-num" id="statProjects">–</span><span class="stat-label">projects in the lane</span><span class="stat-note">Read live from the registry</span></div>
+    <div class="stat"><span class="stat-num" id="statActions">–</span><span class="stat-label">demo actions logged</span><span class="stat-note">Read live from the demo dApp</span></div>
+    <div class="stat"><span class="stat-num" id="statRefusals">1</span><span class="stat-label">quota refusal already proven on-chain</span><span class="stat-note">Recorded on Atlantic · 10 Dec 2026</span></div>
+  </div>
+
+  <div class="proof-band">
+    <div class="proof-head">
+      <h2>Boundary proof: the pump refusing, on record</h2>
+      <span class="proof-live">Atlantic block <span id="liveBlock">…</span> · read at page load</span>
+    </div>
+    <p class="proof-sub">Four transactions, one story: the quota held. Open any of them in the explorer
+    and check the vault's answer yourself.</p>
+    <ol class="proof-chain" id="proofChain"></ol>
+  </div>
+</section>
+
+<section class="steps" aria-label="How PitStop works">
+  <div class="step">
+    <span class="step-num">01</span>
+    <h3>Pull in</h3>
+    <p>A project registers once, with the dApp contract its users call and the quota vault that guards it.</p>
+  </div>
+  <div class="step">
+    <span class="step-num">02</span>
+    <h3>Open the pump</h3>
+    <p>One activation transaction by the owner. After that, the sponsor covers the gas and users need no gas token.</p>
+  </div>
+  <div class="step">
+    <span class="step-num">03</span>
+    <h3>Run, the vault keeps count</h3>
+    <p>Every action passes the quota gate first. At empty, the pump refuses on-chain, and the refusal is the receipt.</p>
   </div>
 </section>
 
 <main>
   <section class="panel" id="lanePanel">
+    <p class="kicker">The lane · every registered project</p>
     <div class="panel-head">
       <h2>Pit lane</h2>
       <div class="lane-controls">
@@ -62,6 +96,7 @@
   </section>
 
   <section class="panel" id="registerPanel">
+    <p class="kicker">Join the lane · one transaction</p>
     <div class="panel-head">
       <h2>Pull in: register your project</h2>
       <span class="pill pill-closed" id="regWalletPill">Wallet not connected</span>
@@ -104,6 +139,7 @@
   </section>
 
   <section class="panel" id="bayPanel" hidden>
+    <p class="kicker">The bay · one project under the lights</p>
     <div class="panel-head">
       <h2 id="bayTitle">Pit bay</h2>
       <span id="bayState" class="pill"></span>
@@ -184,18 +220,60 @@
       boundary evidence panel above, with its transaction link.</p>
     </div>
   </section>
+
+  <section class="panel" id="faqPanel">
+    <p class="kicker">Straight answers · no fine print</p>
+    <div class="panel-head">
+      <h2>Asked at every pit stop</h2>
+    </div>
+    <div class="faq-grid">
+      <div class="faq-item">
+        <h3>Who pays the gas?</h3>
+        <p>Today, the sender does, and this console labels every transaction it sends as a standard
+        transaction. When Pharos publishes the native sponsored path (transaction type 0x53), the
+        project's sponsor covers the fee instead and the label changes. A standard transaction is
+        never relabelled as sponsored here.</p>
+      </div>
+      <div class="faq-item">
+        <h3>What stops one user draining the sponsor?</h3>
+        <p>The quota vault, not this page. Every action passes the vault's gate first and the per-user
+        counter lives in the contract. Past the cap, the call reverts with
+        <code>QuotaExceeded</code>, whether it comes from this console or anywhere else.</p>
+      </div>
+      <div class="faq-item">
+        <h3>What happens when an action is refused?</h3>
+        <p>The transaction is still recorded on Atlantic, with the revert as its result. That reverted
+        transaction is the evidence: the recorded refusal sits in the boundary proof band at the top
+        of this page, with its explorer link, for anyone to check.</p>
+      </div>
+      <div class="faq-item">
+        <h3>Can the console fudge the gauge?</h3>
+        <p>No. The gauge is a read of the vault's <code>remaining</code> counter for that user, taken
+        straight from the chain. The only way back to a full tank is the vault owner's refill call,
+        which is itself an on-chain transaction with its own event in the activity log.</p>
+      </div>
+    </div>
+  </section>
 </main>
 
 <footer>
+  <p class="closing-line">Your dApp pulls in once. Your users never pay gas again.</p>
   <p>PitStop · Built for the Build Gasless on Pharos challenge · Pharos Atlantic Testnet (688689) ·
   Explorer: <a href="https://atlantic.pharosscan.xyz" target="_blank" rel="noopener">atlantic.pharosscan.xyz</a></p>
+  <p class="fineprint">Registry contract:
+  <a href="https://atlantic.pharosscan.xyz/address/0xb2b16c95513972593eF43Fa7456780AeC18Fcb89" target="_blank" rel="noopener">0xb2b16c95513972593eF43Fa7456780AeC18Fcb89</a> ·
+  demo project vault:
+  <a href="https://atlantic.pharosscan.xyz/address/0x030124C9C09EBd2E0A0800d1f564Fe729D1810e8" target="_blank" rel="noopener">0x030124C9C09EBd2E0A0800d1f564Fe729D1810e8</a> ·
+  demo dApp:
+  <a href="https://atlantic.pharosscan.xyz/address/0x704B25f0e2d80c276638d07EFBd988cfE9C4c716" target="_blank" rel="noopener">0x704B25f0e2d80c276638d07EFBd988cfE9C4c716</a> ·
+  each project's own vault and dApp addresses are on its race card above.</p>
   <p class="fineprint">Native sponsored transactions (type 0x53, PaymentContext) follow the official Pharos Quickstart.
   Until it is published, the console runs the identical flow with standard transactions and labels each one honestly.</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
-<script src="js/config.js?v=20261210-2"></script>
-<script src="js/sponsored.js?v=20261210-2"></script>
-<script src="js/app.js?v=20261210-2"></script>
+<script src="js/config.js?v=20261210-4"></script>
+<script src="js/sponsored.js?v=20261210-4"></script>
+<script src="js/app.js?v=20261210-4"></script>
 </body>
 </html>
